@@ -111,3 +111,11 @@ def test_goatcounter_is_optional_and_must_be_a_url():
     assert parse_links({"goatcounter": url}).goatcounter == url
     with pytest.raises(ValueError):
         parse_links({"goatcounter": "osm-toronto"})
+
+
+def test_static_export_drops_links_to_pages_it_does_not_export():
+    from t2.static_export import _rewrite_links
+
+    html = '<a href="/osm/orphans" class="nav">OSM not in source</a><a href="/osm">OSM</a>'
+    out = _rewrite_links(html, "runs/1/index.html", {"/osm": "osm/index.html"})
+    assert out == '<a  class="nav">OSM not in source</a><a href="../../osm/index.html">OSM</a>'

@@ -203,8 +203,12 @@ def _rewrite_links(html: str, output_path: str, url_to_path: dict[str, str]) -> 
             attr = prefix.split("=", 1)[0].strip().lower()
             if attr in ("action", "hx-post"):
                 return f"{prefix}{quote}#{quote}"
-            # Unknown URL on a navigational attr — leave untouched. Dead link
-            # on the static site but not fatal.
+            # A link to a page the export doesn't include (the nav's
+            # /osm/orphans, say) would 404 on the static site, and a root-
+            # relative one escapes the Pages subpath too. Drop the target so
+            # the anchor renders as plain text instead of a dead link.
+            if attr == "href":
+                return ""
             return m.group(0)
         rel = _rel_from(here, Path(target))
         if split.fragment:
