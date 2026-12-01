@@ -132,7 +132,7 @@
     if (el._sibTimer) { clearTimeout(el._sibTimer); el._sibTimer = null; }
     const runId = {{ run_id }};
     const view = {{ view|tojson }};
-    const focusId = {{ candidate.candidate_id }};
+    const focusId = {{ candidate.candidate_id|tojson }};
     const candLL = [{{ candidate.lat }}, {{ candidate.lon }}];
     {% if candidate.matched_osm_lat and candidate.matched_osm_lon %}
     const osmLL = [{{ candidate.matched_osm_lat }}, {{ candidate.matched_osm_lon }}];
@@ -141,7 +141,7 @@
     {% endif %}
     {% if candidate.dup_sibling_lat and candidate.dup_sibling_lon %}
     const sibLL = [{{ candidate.dup_sibling_lat }}, {{ candidate.dup_sibling_lon }}];
-    const sibId = {{ candidate.dup_sibling_candidate_id }};
+    const sibId = {{ candidate.dup_sibling_candidate_id|tojson }};
     {% else %}
     const sibLL = null;
     const sibId = null;
@@ -223,7 +223,7 @@
       if (el._sibFetch) el._sibFetch.abort();
       el._sibFetch = new AbortController();
       // t2-static-export:siblings-fetch
-      fetch(`/runs/${runId}/siblings?bbox=${bbox}&focus=${focusId}`, {signal: el._sibFetch.signal})
+      fetch(`/runs/${runId}/siblings?bbox=${bbox}&focus=${encodeURIComponent(focusId)}`, {signal: el._sibFetch.signal})
         .then(r => r.ok ? r.json() : Promise.reject(r.status))
         .then(render)
         .catch(err => { if (err && err.name === 'AbortError') return; /* ignore */ });

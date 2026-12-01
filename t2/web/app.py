@@ -234,6 +234,16 @@ def _area_label(cfg) -> str:
     return "neighbourhoods" if cfg.city_neighbourhoods_url else "tiles"
 
 
+def parse_candidate_id(value: str | None):
+    """A candidate id from a URL or query string: digits as an int (Toronto's
+    address_point_id), anything else as the string it is (``syn:<sha1>``).
+    None for an empty value."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    return int(value) if value.isdigit() else value
+
+
 class CandidateIdConverter(BaseConverter):
     """URL segment for a candidate id, which is not always an integer.
 
@@ -247,7 +257,7 @@ class CandidateIdConverter(BaseConverter):
     regex = r"[^/]+"
 
     def to_python(self, value: str):
-        return int(value) if value.isdigit() else value
+        return parse_candidate_id(value)
 
     def to_url(self, value) -> str:
         return str(value)
@@ -1205,10 +1215,10 @@ def create_app() -> Flask:
             min_lat, max_lat = cy - half, cy + half
             min_lon, max_lon = cx - half, cx + half
 
-        try:
-            focus_id = int(request.args.get("focus") or 0)
-        except ValueError:
-            focus_id = 0
+        # A synthetic id (syn:<sha1>) used to fail int() and fall back to 0:
+        # the focus candidate came back as its own sibling and its matched
+        # OSM element was no longer left out.
+        focus_id = parse_candidate_id(request.args.get("focus")) or 0
 
         conn = _db.connect()
         try:

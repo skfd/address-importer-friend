@@ -70,7 +70,7 @@
     if (el._sibFetch) { el._sibFetch.abort(); el._sibFetch = null; }
     if (el._sibTimer) { clearTimeout(el._sibTimer); el._sibTimer = null; }
     const runId = {{ run_id }};
-    const focusId = {{ candidate.candidate_id }};
+    const focusId = {{ candidate.candidate_id|tojson }};
     const candLL = [{{ candidate.lat }}, {{ candidate.lon }}];
     const streetNorm = {{ (candidate.street_norm or '')|tojson }};
     const map = L.map('leaflet-map').setView(candLL, 18);

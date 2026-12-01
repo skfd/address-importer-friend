@@ -43,6 +43,31 @@ def test_the_review_decision_post_takes_a_synthetic_id(adapter):
         "review_resolve", {"run_id": 123, "candidate_id": SYN})
 
 
+def test_query_string_ids_parse_like_url_segments():
+    from t2.web.app import parse_candidate_id
+
+    assert parse_candidate_id(SYN) == SYN
+    assert parse_candidate_id("1234567") == 1234567
+    assert parse_candidate_id("") is None
+    assert parse_candidate_id(None) is None
+
+
+def test_no_template_writes_a_candidate_id_into_script_unquoted():
+    """`const focusId = {{ candidate.candidate_id }};` rendered as
+    `const focusId = syn:a5e8…;`, a SyntaxError that left the detail map
+    blank. Every id that lands in JavaScript goes through tojson."""
+    import re
+    from pathlib import Path
+
+    templates = Path(__file__).resolve().parents[1] / "t2" / "web" / "templates"
+    bad = []
+    for path in templates.glob("*.html"):
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"=\s*\{\{\s*[\w.]*candidate_id\s*\}\}\s*;", line):
+                bad.append(f"{path.name}:{n}: {line.strip()}")
+    assert not bad, "\n".join(bad)
+
+
 def test_urls_are_built_back_unchanged(adapter):
     assert adapter.build("approved_detail", {"run_id": 123, "candidate_id": SYN}) == (
         f"/runs/123/approved/{SYN}")
