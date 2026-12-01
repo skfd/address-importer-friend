@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, send_from_directory, url_for
+from werkzeug.routing import BaseConverter
 
 from .. import audit, campaign_stats as _campaign_stats, candidates, config as _config, db as _db, maintenance as _maintenance, maintenance_report as _maintenance_report, multi_addresses as _multi_addresses, multi_fixes as _multi_fixes, osm_client, osm_export, osm_refresh, osm_store, pipeline, ranges as _ranges, reverse_sweep as _reverse_sweep, review, run_for_all, source_db, source_multi as _source_multi, streets as _streets, tag_diff, tiles_build, unit_shapes as _unit_shapes, unit_verdicts as _unit_verdicts, wiki_sync as _wiki_sync
 from ..conflate import _proposed_tags, _is_poi_node, POI_TAG_KEYS, normalize_street
@@ -233,11 +234,31 @@ def _area_label(cfg) -> str:
     return "neighbourhoods" if cfg.city_neighbourhoods_url else "tiles"
 
 
+class CandidateIdConverter(BaseConverter):
+    """URL segment for a candidate id, which is not always an integer.
+
+    A source with a stable key (Toronto's address_point_id) stores ints; one
+    without (Thunder Bay) stores the tracker's synthetic ``syn:<sha1>``. The
+    detail routes were ``<int:candidate_id>``, so every synthetic id 404'd and
+    the review panel stayed empty. Digits still come back as an int, so the
+    integer cities keep exactly the values, comparisons and query parameters
+    they had."""
+
+    regex = r"[^/]+"
+
+    def to_python(self, value: str):
+        return int(value) if value.isdigit() else value
+
+    def to_url(self, value) -> str:
+        return str(value)
+
+
 def create_app() -> Flask:
     cfg = _config.load()
     _db.migrate()
 
     app = Flask(__name__, template_folder="templates", static_folder="static")
+    app.url_map.converters["cand"] = CandidateIdConverter
     app.secret_key = cfg.flask_secret_key
     app.jinja_env.globals["tip"] = lambda key: GLOSSARY.get(key, "")
     # The tool's own repo, for links that are about the engine rather than
@@ -1091,7 +1112,7 @@ def create_app() -> Flask:
             "unit_group": unit_group,
         }
 
-    @app.get("/runs/<int:run_id>/review/<int:candidate_id>")
+    @app.get("/runs/<int:run_id>/review/<cand:candidate_id>")
     def review_detail(run_id: int, candidate_id: int):
         ctx = _review_detail_context(run_id, candidate_id)
         if ctx is None:
@@ -1153,7 +1174,7 @@ def create_app() -> Flask:
             **ctx,
         )
 
-    @app.post("/runs/<int:run_id>/review/<int:candidate_id>")
+    @app.post("/runs/<int:run_id>/review/<cand:candidate_id>")
     def review_resolve(run_id: int, candidate_id: int):
         _abort_if_uploaded(run_id)
         status = request.form["status"]
@@ -1437,7 +1458,7 @@ def create_app() -> Flask:
         template = "_approved_list.html" if partial else "approved.html"
         return render_template(template, **ctx)
 
-    @app.get("/runs/<int:run_id>/approved/<int:candidate_id>")
+    @app.get("/runs/<int:run_id>/approved/<cand:candidate_id>")
     def approved_detail(run_id: int, candidate_id: int):
         detail_ctx = _review_detail_context(run_id, candidate_id)
         if detail_ctx is None:
@@ -1460,7 +1481,7 @@ def create_app() -> Flask:
         template = "_skipped_list.html" if partial else "skipped.html"
         return render_template(template, **ctx)
 
-    @app.get("/runs/<int:run_id>/skipped/<int:candidate_id>")
+    @app.get("/runs/<int:run_id>/skipped/<cand:candidate_id>")
     def skipped_detail(run_id: int, candidate_id: int):
         detail_ctx = _review_detail_context(run_id, candidate_id)
         if detail_ctx is None:
@@ -1565,7 +1586,7 @@ def create_app() -> Flask:
         coverage = _ranges.coverage(cand, snap_id)
         return {"run_id": run_id, "candidate": cand, "coverage": coverage}
 
-    @app.get("/runs/<int:run_id>/ranges/<int:candidate_id>")
+    @app.get("/runs/<int:run_id>/ranges/<cand:candidate_id>")
     def ranges_detail(run_id: int, candidate_id: int):
         detail_ctx = _ranges_detail_context(run_id, candidate_id)
         if detail_ctx is None:
