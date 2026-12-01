@@ -148,6 +148,7 @@ _STATIC_BUNDLES: tuple[tuple[str, str], ...] = (
     ("site.css", "site.css"),
     ("detail-map.js", "detail-map.js"),
     ("review-keys.js", "review-keys.js"),
+    ("tips.js", "tips.js"),
 )
 
 # Popup links inside the Leaflet map JS. These are built at runtime with JS
