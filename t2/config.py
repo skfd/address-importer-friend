@@ -302,6 +302,48 @@ def parse_status_policy(
     return tuple(values)
 
 
+def parse_municipality_policy(
+    section: dict, sf: SourceFields, origin: str = "config.toml"
+) -> tuple[str, ...] | None:
+    """Validate the [municipality] section against the [source_fields]
+    declaration.
+
+    ``exclude`` lists municipality values (as the declared field projects
+    them, compared exactly) whose rows this city does not import: Thunder
+    Bay's layer carries 378 Fort William First Nation rows (CITY = 'FWFN')
+    that the import decided on 2026-11-30 to leave alone. Ingest skips them
+    and counts them in the CANDIDATE_INGESTED audit; a row with no
+    municipality is never excluded. The other source queries (streets
+    vocabulary, maintenance deltas) are not filtered. An exclusion list
+    without a declared municipality field would filter nothing, so it is
+    refused rather than ignored."""
+    unknown = sorted(set(section) - {"exclude"})
+    if unknown:
+        raise ValueError(
+            f"{origin} [municipality] has unknown key(s) {unknown}; the only "
+            "key is 'exclude'."
+        )
+    values = section.get("exclude")
+    if values is None:
+        return None
+    if not sf.declares("municipality"):
+        raise ValueError(
+            f"{origin} [municipality] exclude = {values!r} but [source_fields] "
+            "declares no municipality field — nothing to compare against. "
+            "Declare municipality = 'props:<KEY>', or remove the section."
+        )
+    if (
+        not isinstance(values, list)
+        or not values
+        or not all(isinstance(v, str) and v.strip() for v in values)
+    ):
+        raise ValueError(
+            f"{origin} [municipality] exclude = {values!r} is invalid; expected "
+            "a non-empty list of non-empty strings."
+        )
+    return tuple(values)
+
+
 # Tags the engine derives per candidate. A city may add constant tags of its
 # own, but never redefine one of these: a typo in config silently overriding a
 # conflated street would be indistinguishable from a conflation bug.
@@ -785,6 +827,9 @@ class Config:
     # None (no status field) or the tuple of status values whose rows are
     # importable reality; everything else is filtered from every source query.
     status_active_values: tuple[str, ...] | None
+    # None (nothing excluded) or the municipality values whose rows ingest
+    # skips and counts. See parse_municipality_policy.
+    municipality_excluded: tuple[str, ...] | None
     # None (no postcode field) or the forward sortation areas a source
     # postcode must start with to be written. See parse_postcode_policy.
     postcode_prefixes: tuple[str, ...] | None
@@ -981,6 +1026,9 @@ def load() -> Config:
         units_policy=parse_units_policy(cfg.get("units", {}), source_fields, str(toml_path)),
         status_active_values=parse_status_policy(
             cfg.get("status", {}), source_fields, str(toml_path)
+        ),
+        municipality_excluded=parse_municipality_policy(
+            cfg.get("municipality", {}), source_fields, str(toml_path)
         ),
         postcode_prefixes=parse_postcode_policy(
             cfg.get("postcode", {}), source_fields, str(toml_path)

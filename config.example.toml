@@ -67,6 +67,15 @@ address_class = "props:ADDRESS_CLASS_DESC" # Land Entrance skip + Land dedup
 # [postcode]
 # prefixes = ["N1C", "N1E", "N1G", "N1H", "N1K", "N1L"]
 
+# Optional, and only with [source_fields] `municipality` declared: source rows
+# whose municipality value (as that field projects it, compared exactly) this
+# city does not import. Ingest skips them on every path and counts them as
+# `municipality_excluded` in the CANDIDATE_INGESTED audit; a row with no
+# municipality is never excluded. Toronto excludes nothing. Thunder Bay's, for
+# the 378 Fort William First Nation rows in the City's layer:
+# [municipality]
+# exclude = ["FWFN"]
+
 # Required iff [source_fields] declares `unit`. The only policy so far is
 # "collapse-to-civic": one candidate per (number, street, municipality), the
 # unit-less row elected representative — units recorded as an explicit

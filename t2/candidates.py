@@ -6,6 +6,22 @@ from . import audit, config as _config, db as _db, source_db, unit_verdicts, uni
 
 _SOURCE_FIELDS = _config.load().source_fields
 _POSTCODE_PREFIXES = _config.load().postcode_prefixes
+_EXCLUDED_MUNICIPALITIES = _config.load().municipality_excluded
+
+
+def _excluded(row: dict) -> bool:
+    """True when this row's municipality is one the city does not import
+    ([municipality] exclude — Thunder Bay's FWFN rows). Exact match on the
+    projected value; a row with no municipality is never excluded."""
+    return bool(_EXCLUDED_MUNICIPALITIES) and (
+        row.get("municipality_name") in _EXCLUDED_MUNICIPALITIES
+    )
+
+
+def _exclusion_tally(excluded: int) -> dict:
+    """The ingest audit's exclusion count — absent, not zero, for a city that
+    excludes nothing, so its CANDIDATE_INGESTED payload does not move."""
+    return {"municipality_excluded": excluded} if _EXCLUDED_MUNICIPALITIES else {}
 
 
 def _street_from_row(row: dict) -> str:
@@ -273,9 +289,14 @@ def _emit_group(group: list[dict], in_tile, override: str | None = None):
     yield rep, None, flats, label, reason
 
 
-def _iter_emissions(bbox, snapshot_id: int, polygon, point_cls, in_tile):
+def _iter_emissions(bbox, snapshot_id: int, polygon, point_cls, in_tile, excluded=None):
     """Yield (source_row, unit, flats, shape, reason, civic_key) for what this
     run creates.
+
+    Rows inside the tile whose municipality the city excludes are skipped and
+    counted into ``excluded[0]`` (a one-item list, so the count survives the
+    generator). Under per-door the civic key carries the municipality, so a
+    group fetched city-wide never mixes an excluded row back in.
 
     Off the per-door policy this is the loop it replaces, unchanged: the bbox
     query already applies the city's collapse, and the polygon clips it.
@@ -293,14 +314,22 @@ def _iter_emissions(bbox, snapshot_id: int, polygon, point_cls, in_tile):
                 lat, lon = row.get("latitude"), row.get("longitude")
                 if lat is None or lon is None or not polygon.contains(point_cls(lon, lat)):
                     continue
+            if _excluded(row):
+                if excluded is not None:
+                    excluded[0] += 1
+                continue
             yield row, None, None, None, None, None
         return
 
-    keys = {
-        source_db.civic_key(row)
-        for row in source_db.iter_active_addresses_in_bbox(bbox, snapshot_id)
-        if in_tile(row)
-    }
+    keys = set()
+    for row in source_db.iter_active_addresses_in_bbox(bbox, snapshot_id):
+        if not in_tile(row):
+            continue
+        if _excluded(row):
+            if excluded is not None:
+                excluded[0] += 1
+            continue
+        keys.add(source_db.civic_key(row))
     # Operator verdicts, read once per ingest. A verdict is honoured only if
     # the group's unit set still matches the one it was made against; a stale
     # one is ignored here and re-asked on the page.
@@ -338,12 +367,15 @@ def ingest_rows(run_id: int, rows) -> int:
             "needs addr:flats modified rather than a node created. Run the "
             "tile path, and route source deltas to a QA finding."
         )
-    inserted = rejected = 0
+    inserted = rejected = excluded = 0
     now = datetime.now(timezone.utc).isoformat()
     conn = _db.connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
         for row in rows:
+            if _excluded(row):
+                excluded += 1
+                continue
             values = _candidate_values(run_id, row, now)
             if values is None:
                 continue
@@ -356,7 +388,7 @@ def ingest_rows(run_id: int, rows) -> int:
             event_type="CANDIDATE_INGESTED",
             run_id=run_id,
             payload={"inserted": inserted, "source": "maintenance_delta",
-                     **_postcode_tally(rejected)},
+                     **_postcode_tally(rejected), **_exclusion_tally(excluded)},
             conn=conn,
         )
         conn.execute("COMMIT")
@@ -399,12 +431,13 @@ def ingest(
         return min_lat <= lat <= max_lat and min_lon <= lon <= max_lon
 
     inserted = rejected = 0
+    excluded = [0]
     now = datetime.now(timezone.utc).isoformat()
     conn = _db.connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
         for row, unit, flats, shape, reason, civic_key in _iter_emissions(
-            bbox, snapshot_id, polygon, point_cls, in_tile
+            bbox, snapshot_id, polygon, point_cls, in_tile, excluded
         ):
             values = _candidate_values(run_id, row, now, unit, flats, shape, reason, civic_key)
             if values is None:
@@ -418,7 +451,7 @@ def ingest(
             event_type="CANDIDATE_INGESTED",
             run_id=run_id,
             payload={"inserted": inserted, "snapshot_id": snapshot_id, "bbox": list(bbox),
-                     **_postcode_tally(rejected)},
+                     **_postcode_tally(rejected), **_exclusion_tally(excluded[0])},
             conn=conn,
         )
         conn.execute("COMMIT")
