@@ -77,15 +77,16 @@
     let cid, row;
     if (i >= 0) {
       row = rs[i];
-      const m = (row.getAttribute('hx-get') || '').match(/\/(\d+)$/);
+      const m = (row.getAttribute('hx-get') || '').match(/\/([^/]+)$/);
       if (!m) return;
+      // Last path segment, not digits: Thunder Bay's ids are syn:<sha1>.
       cid = m[1];
     } else {
       // No list row selected — e.g. a permalink to an auto-approved
       // candidate, which the default queue filter excludes. Fall back to
       // the candidate shown in the detail pane (the decision form's URL).
       const form = document.querySelector('form[hx-post*="/review/"]');
-      const m = form && (form.getAttribute('hx-post') || '').match(/\/(\d+)$/);
+      const m = form && (form.getAttribute('hx-post') || '').match(/\/([^/]+)$/);
       if (!m) return;
       cid = m[1];
     }
