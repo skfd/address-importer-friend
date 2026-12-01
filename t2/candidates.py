@@ -344,12 +344,16 @@ def _iter_emissions(bbox, snapshot_id: int, polygon, point_cls, in_tile, exclude
             yield row, unit, flats, shape, reason, key_text
 
 
-def ingest_rows(run_id: int, rows) -> int:
+def ingest_rows(run_id: int, rows, excluded: int = 0) -> int:
     """Insert candidates from an explicit iterable of source rows (no bbox).
 
     The selection axis is the caller's — used by the monthly maintenance job,
     which ingests just the points that first appeared since its watermark
     rather than everything inside a tile. Returns count inserted this call.
+
+    ``excluded`` is how many rows of an excluded municipality the caller
+    already left out (the delta iterators drop them), so the audit's
+    ``municipality_excluded`` counts those as well as any found here.
 
     Refuses to run under per-door-or-collapse. That policy turns the SQL
     collapse off, so `iter_new_since` hands over every unit row, and this path
@@ -367,7 +371,7 @@ def ingest_rows(run_id: int, rows) -> int:
             "needs addr:flats modified rather than a node created. Run the "
             "tile path, and route source deltas to a QA finding."
         )
-    inserted = rejected = excluded = 0
+    inserted = rejected = 0
     now = datetime.now(timezone.utc).isoformat()
     conn = _db.connect()
     try:

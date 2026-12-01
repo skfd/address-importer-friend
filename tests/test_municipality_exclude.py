@@ -3,16 +3,18 @@
 Thunder Bay's layer carries 378 Fort William First Nation rows (CITY = 'FWFN')
 that the import decided on 2026-11-30 to leave alone. Until this option the
 only guard was that their tiles were never run. Ingest now skips those rows on
-every path and counts them in the CANDIDATE_INGESTED audit.
+every path and counts them in the CANDIDATE_INGESTED audit, and the monthly
+maintenance deltas drop and count them too.
 
 A city that declares nothing (Toronto, the suite's config) must not move: no
 rows skipped and no audit key.
 """
 import json
+import sqlite3
 
 import pytest
 
-from t2 import candidates, config as _config, db as _db, source_db
+from t2 import candidates, config as _config, db as _db, maintenance, source_db
 
 
 def _sf(**kw):
@@ -184,3 +186,81 @@ def test_the_maintenance_path_skips_and_counts_too(tool_db, fwfn):
     (payload,) = _ingest_payloads()
     assert payload == {"inserted": 2, "source": "maintenance_delta",
                        "municipality_excluded": 3}
+
+
+# ------------------------------------------------------------------ monthly
+# The delta iterators feed everything monthly: prepare's additions, the
+# retirement findings, the /maintenance history counts and the closing report.
+# The suite city is Toronto, whose municipality is props MUNICIPALITY_NAME.
+
+_ADDR_COLS = (
+    "identity_key, number, street, full, longitude, latitude, props, "
+    "min_snapshot_id, max_snapshot_id"
+)
+
+
+def _src(pid, num, municipality, min_s, max_s):
+    props = json.dumps({"MUNICIPALITY_NAME": municipality} if municipality else {})
+    return (str(pid), num, "Main St", f"{num} Main St", -89.2, 48.4, props, min_s, max_s)
+
+
+@pytest.fixture
+def feed(tmp_path, monkeypatch):
+    """Snapshots 1..3: two additions and two retirements after snapshot 1,
+    one of each in FWFN."""
+    db = tmp_path / "addresses.db"
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE snapshots (id INTEGER PRIMARY KEY, downloaded TEXT, skipped INTEGER)")
+    conn.executemany("INSERT INTO snapshots VALUES (?,?,?)",
+                     [(i, f"2026-01-0{i}", 0) for i in (1, 2, 3)])
+    conn.execute(f"CREATE TABLE addresses ({_ADDR_COLS})")
+    conn.executemany(f"INSERT INTO addresses ({_ADDR_COLS}) VALUES ({','.join('?' * 9)})", [
+        _src(1, "100", "THUNDER BAY", 2, 3),  # new
+        _src(2, "200", "FWFN", 2, 3),         # new, excluded
+        _src(3, "300", "THUNDER BAY", 1, 1),  # retired
+        _src(4, "400", "FWFN", 1, 1),         # retired, excluded
+        _src(5, "500", None, 2, 3),           # new, no municipality: kept
+    ])
+    conn.commit()
+    conn.close()
+
+    def _connect():
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        c.row_factory = sqlite3.Row
+        return c
+
+    monkeypatch.setattr(source_db, "connect_readonly", _connect)
+
+
+def _fulls(rows):
+    return sorted(r["address_full"] for r in rows)
+
+
+def test_monthly_deltas_drop_and_count_excluded_rows(feed, monkeypatch):
+    monkeypatch.setattr(source_db, "_EXCLUDED_MUNICIPALITIES", ("FWFN",))
+    new_x, ret_x = [0], [0]
+    assert _fulls(source_db.iter_new_since(1, 3, new_x)) == ["100 Main St", "500 Main St"]
+    assert _fulls(source_db.iter_retired_since(1, 3, ret_x)) == ["300 Main St"]
+    assert (new_x[0], ret_x[0]) == (1, 1)
+
+
+def test_compute_delta_reports_what_it_left_out(feed, monkeypatch):
+    monkeypatch.setattr(source_db, "_EXCLUDED_MUNICIPALITIES", ("FWFN",))
+    d = maintenance.compute_delta(1)
+    assert (d["new_count"], d["retired_count"]) == (2, 1)
+    assert (d["new_excluded"], d["retired_excluded"]) == (1, 1)
+
+
+def test_monthly_without_the_option_nothing_moves(feed):
+    assert source_db._EXCLUDED_MUNICIPALITIES is None
+    assert _fulls(source_db.iter_new_since(1, 3)) == [
+        "100 Main St", "200 Main St", "500 Main St"]
+    assert _fulls(source_db.iter_retired_since(1, 3)) == ["300 Main St", "400 Main St"]
+    d = maintenance.compute_delta(1)
+    assert "new_excluded" not in d and "retired_excluded" not in d
+
+
+def test_rows_left_out_upstream_reach_the_ingest_audit(tool_db, fwfn):
+    assert candidates.ingest_rows(1, ROWS[:1], excluded=4) == 1
+    (payload,) = _ingest_payloads()
+    assert payload["municipality_excluded"] == 4

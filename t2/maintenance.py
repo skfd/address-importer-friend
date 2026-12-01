@@ -261,9 +261,10 @@ def compute_delta(watermark: int | None = None) -> dict:
     else:
         origin = "override"
     latest = source_db.latest_snapshot_id()
-    new_rows = list(source_db.iter_new_since(watermark, latest))
-    retired_rows = list(source_db.iter_retired_since(watermark, latest))
-    return {
+    new_excluded, retired_excluded = [0], [0]
+    new_rows = list(source_db.iter_new_since(watermark, latest, new_excluded))
+    retired_rows = list(source_db.iter_retired_since(watermark, latest, retired_excluded))
+    delta = {
         "watermark": watermark,
         "watermark_origin": origin,
         "latest_snapshot": latest,
@@ -272,6 +273,11 @@ def compute_delta(watermark: int | None = None) -> dict:
         "new_count": len(new_rows),
         "retired_count": len(retired_rows),
     }
+    # Absent, not zero, for a city that excludes nothing ([municipality]).
+    if source_db._EXCLUDED_MUNICIPALITIES:
+        delta["new_excluded"] = new_excluded[0]
+        delta["retired_excluded"] = retired_excluded[0]
+    return delta
 
 
 # Monthly runs are named `maint-snap{N}`; one-off catch-ups use other `maint-*`
@@ -486,7 +492,9 @@ def prepare(watermark: int | None = None, run_name: str | None = None) -> dict:
 
     run_id = pipeline.start_run(name, cfg.osm_city_bbox)
     set_run_window(run_id, delta["watermark"], latest)
-    inserted = candidates.ingest_rows(run_id, delta["new_rows"])
+    inserted = candidates.ingest_rows(
+        run_id, delta["new_rows"], excluded=delta.get("new_excluded", 0)
+    )
 
     # One live Overpass query covers additions (to conflate) and retirements
     # (to locate the OSM element). conflate only looks near the new points;

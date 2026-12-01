@@ -488,6 +488,30 @@ def build_retired_since_query(
 
 _COLLAPSE = _CONFIG.units_policy == "collapse-to-civic"
 
+# [municipality] exclude: municipalities this city does not import (Thunder
+# Bay's FWFN). The monthly delta iterators below drop their rows in Python
+# rather than in SQL, so the queries stay byte-identical for every city and
+# the dropped rows can be counted.
+_EXCLUDED_MUNICIPALITIES = _CONFIG.municipality_excluded
+
+
+def excluded_municipality(row: dict) -> bool:
+    """True when the row's projected municipality is one the city excludes.
+    Exact match; a row with no municipality is never excluded."""
+    return bool(_EXCLUDED_MUNICIPALITIES) and (
+        row.get("municipality_name") in _EXCLUDED_MUNICIPALITIES
+    )
+
+
+def _drop_excluded(rows, excluded: list[int] | None):
+    """Yield the rows not excluded, counting the others into ``excluded[0]``."""
+    for row in rows:
+        if excluded_municipality(row):
+            if excluded is not None:
+                excluded[0] += 1
+            continue
+        yield row
+
 # per-door-or-collapse does NOT collapse in SQL. Which shape a civic group
 # takes depends on its unit numbering and the spacing of its points, neither of
 # which a window function can see, so the queries emit every unit row and
@@ -590,7 +614,11 @@ def iter_active_addresses_in_bbox(bbox: tuple[float, float, float, float], snaps
         conn.close()
 
 
-def iter_new_since(watermark_snapshot_id: int, snapshot_id: int | None = None):
+def iter_new_since(
+    watermark_snapshot_id: int,
+    snapshot_id: int | None = None,
+    excluded: list[int] | None = None,
+):
     """Yield the current active row for every address_point that first appeared
     after ``watermark_snapshot_id``.
 
@@ -598,7 +626,10 @@ def iter_new_since(watermark_snapshot_id: int, snapshot_id: int | None = None):
     row-ranges — so an attribute edit (which retires one range and opens a new
     one for the same point) is NOT counted as new. Only a genuinely new civic
     point clears the watermark. The row returned is the one active at
-    ``snapshot_id`` (defaults to the latest non-skipped snapshot)."""
+    ``snapshot_id`` (defaults to the latest non-skipped snapshot).
+
+    Rows of an excluded municipality ([municipality] exclude) are dropped and
+    counted into ``excluded[0]`` when a one-item list is passed."""
     if snapshot_id is None:
         snapshot_id = latest_snapshot_id()
     conn = connect_readonly()
@@ -606,13 +637,17 @@ def iter_new_since(watermark_snapshot_id: int, snapshot_id: int | None = None):
         q = build_new_since_query(
             _CONFIG.source_fields, _COLLAPSE, _CONFIG.status_active_values
         )
-        for row in conn.execute(q, {"wm": watermark_snapshot_id, "snap": snapshot_id}):
-            yield dict(row)
+        rows = conn.execute(q, {"wm": watermark_snapshot_id, "snap": snapshot_id})
+        yield from _drop_excluded((dict(r) for r in rows), excluded)
     finally:
         conn.close()
 
 
-def iter_retired_since(watermark_snapshot_id: int, snapshot_id: int | None = None):
+def iter_retired_since(
+    watermark_snapshot_id: int,
+    snapshot_id: int | None = None,
+    excluded: list[int] | None = None,
+):
     """Yield the last-known row for every address_point that dropped out of the
     feed after ``watermark_snapshot_id`` and is absent from ``snapshot_id``.
 
@@ -627,7 +662,11 @@ def iter_retired_since(watermark_snapshot_id: int, snapshot_id: int | None = Non
     metres). The address never left, so it must not be flagged for deletion — it
     rides the additions path instead. We drop any retired point whose
     (address_number, linear_name_full) is still active at ``snapshot_id`` under a
-    different point_id."""
+    different point_id.
+
+    Rows of an excluded municipality are dropped and counted, as in
+    :func:`iter_new_since`: a point this city never imports has nothing in OSM
+    for this import to retire."""
     if snapshot_id is None:
         snapshot_id = latest_snapshot_id()
     conn = connect_readonly()
@@ -635,7 +674,7 @@ def iter_retired_since(watermark_snapshot_id: int, snapshot_id: int | None = Non
         q = build_retired_since_query(
             _CONFIG.source_fields, _COLLAPSE, _CONFIG.status_active_values
         )
-        for row in conn.execute(q, {"wm": watermark_snapshot_id, "snap": snapshot_id}):
-            yield dict(row)
+        rows = conn.execute(q, {"wm": watermark_snapshot_id, "snap": snapshot_id})
+        yield from _drop_excluded((dict(r) for r in rows), excluded)
     finally:
         conn.close()

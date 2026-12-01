@@ -275,11 +275,13 @@ declares no postcode — Toronto, Hamilton — writes exactly what it did before
 import declares `[municipality] exclude = [...]` beside `[source_fields]
 municipality` (refused without it). Ingest, tile and maintenance alike, skips
 rows whose projected municipality is in the list, exact match, and the
-`CANDIDATE_INGESTED` event counts them as `municipality_excluded`. Thunder Bay
-lists `"FWFN"` (Fort William First Nation), so `run_for_all` over its
-`fort-william-first-nation-*` tiles ingests nothing there. Only ingest filters:
-the streets vocabulary and the maintenance new/retired counts still see those
-rows. A city that declares nothing ingests exactly what it did before.
+`CANDIDATE_INGESTED` event counts them as `municipality_excluded`. Monthly
+maintenance drops them too: additions, retirement findings, the `/maintenance`
+history counts and the closing report all read the filtered deltas, and the
+page says how many it left out. Thunder Bay lists `"FWFN"` (Fort William First
+Nation), so `run_for_all` over its `fort-william-first-nation-*` tiles ingests
+nothing there. The streets vocabulary still sees those rows. A city that
+declares nothing behaves exactly as before.
 
 Even after that filter, a matched "pure address" node can quietly carry
 non-address tags (`name`, `ref`, `entrance`). The `potential_amenity` check

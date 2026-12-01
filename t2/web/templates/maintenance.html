@@ -26,8 +26,10 @@
       {%- if source_snapshot_info and source_snapshot_info.downloaded %}
         <span class="muted">({{ source_snapshot_info.downloaded[:10] }})</span>
       {%- endif %}</td></tr>
-    <tr><th>New since watermark</th><td><strong>{{ delta.new_count }}</strong></td></tr>
-    <tr><th>Retired since watermark</th><td><strong>{{ delta.retired_count }}</strong></td></tr>
+    <tr><th>New since watermark</th><td><strong>{{ delta.new_count }}</strong>
+      {%- if delta.new_excluded %} <span class="muted">— plus {{ delta.new_excluded }} in an excluded municipality, left out</span>{% endif %}</td></tr>
+    <tr><th>Retired since watermark</th><td><strong>{{ delta.retired_count }}</strong>
+      {%- if delta.retired_excluded %} <span class="muted">— plus {{ delta.retired_excluded }} in an excluded municipality, left out</span>{% endif %}</td></tr>
   </table>
 
   {% if not monthly_run %}

@@ -313,8 +313,9 @@ def parse_municipality_policy(
     Bay's layer carries 378 Fort William First Nation rows (CITY = 'FWFN')
     that the import decided on 2026-11-30 to leave alone. Ingest skips them
     and counts them in the CANDIDATE_INGESTED audit; a row with no
-    municipality is never excluded. The other source queries (streets
-    vocabulary, maintenance deltas) are not filtered. An exclusion list
+    municipality is never excluded. The monthly maintenance deltas
+    (source_db.iter_new_since / iter_retired_since) drop them too; the
+    streets vocabulary does not. An exclusion list
     without a declared municipality field would filter nothing, so it is
     refused rather than ignored."""
     unknown = sorted(set(section) - {"exclude"})
