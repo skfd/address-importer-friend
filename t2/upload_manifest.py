@@ -15,7 +15,9 @@ from . import db as _db
 
 HEADER = ("address_point_id", "address_full", "osm_node_id", "changeset_id")
 
-Row = tuple[int, str, int, int]
+# The id is an int for most cities, a syn:<sha1> string where the source has
+# no stable key (Thunder Bay).
+Row = tuple[int | str, str, int, int]
 
 
 def fetch_for_run(run_id: int) -> list[Row]:
@@ -37,7 +39,7 @@ def fetch_for_run(run_id: int) -> list[Row]:
     finally:
         conn.close()
     return [
-        (int(r["candidate_id"]), r["address_full"] or "",
+        (r["candidate_id"], r["address_full"] or "",
          int(r["osm_node_id"]), int(r["changeset_id"]))
         for r in rows
     ]

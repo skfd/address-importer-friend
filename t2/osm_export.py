@@ -152,9 +152,9 @@ def skip_cross_run_duplicates(run_id: int) -> list[int]:
             """,
             (run_id,),
         ).fetchall()
-        skipped: list[int] = []
+        skipped: list = []
         for r in rows:
-            cid = int(r["candidate_id"])
+            cid = r["candidate_id"]
             conn.execute(
                 "UPDATE candidates SET stage='SKIPPED', stage_updated_at=? "
                 "WHERE run_id=? AND candidate_id=?",
@@ -228,9 +228,9 @@ def skip_intra_run_duplicates(run_id: int) -> list[int]:
             """,
             (run_id,),
         ).fetchall()
-        skipped: list[int] = []
+        skipped: list = []
         for r in rows:
-            cid = int(r["candidate_id"])
+            cid = r["candidate_id"]
             conn.execute(
                 "UPDATE candidates SET stage='SKIPPED', stage_updated_at=? "
                 "WHERE run_id=? AND candidate_id=?",
@@ -239,7 +239,7 @@ def skip_intra_run_duplicates(run_id: int) -> list[int]:
             audit.log(
                 actor="osm_export", event_type="SKIPPED_INTRA_RUN_DUPLICATE",
                 run_id=run_id, candidate_id=cid,
-                payload={"kept_candidate_id": int(r["kept"]),
+                payload={"kept_candidate_id": r["kept"],
                          "address_full": r["address_full"],
                          "municipality_name": r["municipality_name"]},
                 conn=conn,
@@ -258,18 +258,36 @@ def _assign_local_node_ids(run_id: int, items: list[dict]) -> list[dict]:
     """Persist a stable negative local_node_id for each item that lacks one.
     Using -candidate_id keeps the id unique within the run and idempotent
     across re-exports — a JOSM download followed by an API upload of the same
-    run still references the same node identities."""
+    run still references the same node identities.
+
+    A candidate id that is not an integer (Thunder Bay's ``syn:<sha1>``) has
+    no number to negate, so it takes the next free id below everything the
+    run already holds. The diffResult is matched back on local_node_id, so
+    uniqueness within the run is what matters, and the stored id is what
+    keeps it stable across re-exports."""
     conn = _db.connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        for it in items:
+        used = {r[0] for r in conn.execute(
+            "SELECT local_node_id FROM candidates "
+            "WHERE run_id=? AND local_node_id IS NOT NULL", (run_id,))}
+        pending = [it for it in items if it.get("local_node_id") is None]
+        # Integers first, so the sequence starts below every -candidate_id.
+        for it in pending:
+            if isinstance(it["candidate_id"], int):
+                it["local_node_id"] = -it["candidate_id"]
+                used.add(it["local_node_id"])
+        nxt = min(used | {0}) - 1
+        for it in pending:
             if it.get("local_node_id") is None:
-                lid = -int(it["candidate_id"])
-                it["local_node_id"] = lid
-                conn.execute(
-                    "UPDATE candidates SET local_node_id=? WHERE run_id=? AND candidate_id=?",
-                    (lid, run_id, it["candidate_id"]),
-                )
+                it["local_node_id"] = nxt
+                used.add(nxt)
+                nxt -= 1
+        for it in pending:
+            conn.execute(
+                "UPDATE candidates SET local_node_id=? WHERE run_id=? AND candidate_id=?",
+                (it["local_node_id"], run_id, it["candidate_id"]),
+            )
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")
