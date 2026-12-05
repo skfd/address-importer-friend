@@ -33,6 +33,10 @@ NEAR_M = 3.0
 
 _CELL_M = 100.0
 
+# A ring whose first node is this far outside the bbox cannot reach it unless
+# the building spans more than this many degrees (35+ km); none does.
+_FAR_DEG = 0.5
+
 
 def cache_path(cfg) -> Path:
     ext = Path(cfg.osm_extract_json)
@@ -61,7 +65,18 @@ def extract(pbf: Path, bbox: tuple[float, float, float, float]) -> list[dict]:
             if not kind:
                 return
             try:
-                rings = [[[nd.lat, nd.lon] for nd in ring] for ring in a.outer_rings()]
+                rings = []
+                for ring in a.outer_rings():
+                    for nd in ring:  # the first node only
+                        lat, lon = nd.lat, nd.lon
+                        break
+                    else:
+                        continue
+                    # Nearly every building in the province is far from this
+                    # city; don't copy its ring into Python just to drop it.
+                    if lat < s - _FAR_DEG or lat > n + _FAR_DEG or lon < w - _FAR_DEG or lon > e + _FAR_DEG:
+                        continue
+                    rings.append([[nd.lat, nd.lon] for nd in ring])
             except Exception:  # an unassemblable multipolygon; nothing to place
                 return
             for ring in rings:
@@ -77,7 +92,9 @@ def extract(pbf: Path, bbox: tuple[float, float, float, float]) -> list[dict]:
                     "ring": ring,
                 })
 
-    Handler().apply_file(str(pbf), locations=True)
+    # Areas without a building key are dropped in C++ before the handler.
+    Handler().apply_file(str(pbf), locations=True,
+                         filters=[osmium.filter.KeyFilter("building")])
     return out
 
 
