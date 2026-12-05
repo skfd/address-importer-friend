@@ -43,6 +43,11 @@ at the date they were written.
   (`f967749e`) and the classifier fix it exposed (`caae7333`) are landed;
   mechanical edit #2, which the OSM column depends on, is prepared in
   `guelph-address-import/mechanical-edits/unit-split/` but not run.
+- [osm-pass-speedups.md](osm-pass-speedups.md) — **parked 2026-12-05,
+  fast enough.** Four further OSM-refresh speedups after the address filter
+  and buildings extract were cut to ~2 min each: the fetch's unexplained
+  ~46 min on Thunder Bay, C++ way filtering, one Ontario pass for all
+  cities, and folding buildings into the address read.
 - [maplibre.md](maplibre.md) — swap the review UI's Leaflet maps for
   MapLibre GL JS (vector tiles, richer styling).
 - [no-anchor-osm-buildings.md](no-anchor-osm-buildings.md) — post-import
