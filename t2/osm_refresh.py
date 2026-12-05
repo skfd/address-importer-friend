@@ -285,7 +285,12 @@ def _filter(pbf_path: Path, bbox: tuple[float, float, float, float]) -> tuple[li
                 counts["interp_ways"] += 1
             elements.append(out)
 
-    Handler().apply_file(str(pbf_path), locations=True)
+    # Drop nodes without a house number in C++, so the handler isn't called
+    # from Python for every Ontario node.
+    # The location cache sits ahead of the filter, so way geometry still
+    # sees every node; ways and relations pass the filter untouched.
+    addr_nodes_only = osmium.filter.KeyFilter("addr:housenumber").enable_for(osmium.osm.NODE)
+    Handler().apply_file(str(pbf_path), locations=True, filters=[addr_nodes_only])
 
     # Post-pass: assemble relation entries from member-way bounds.
     for rid, info in target_rels.items():
