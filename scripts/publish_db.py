@@ -161,7 +161,10 @@ def main(argv: list[str] | None = None) -> int:
         scrub.execute("BEGIN")
         n = scrub.execute(f"DELETE FROM kv WHERE {CRED_PREDICATE}").rowcount
         scrub.execute("COMMIT")
-        scrub.execute("VACUUM")  # don't leave deleted creds in free pages
+        # Don't leave deleted creds in free pages. The VACUUM INTO copy starts
+        # with none, so when nothing was deleted there is nothing to clear.
+        if n:
+            scrub.execute("VACUUM")
         # 3. self-verify: no creds left, watermark intact.
         left = scrub.execute(f"SELECT COUNT(*) FROM kv WHERE {CRED_PREDICATE}").fetchone()[0]
         wm = scrub.execute("SELECT value FROM kv WHERE key=?", (WATERMARK_KEY,)).fetchone()
@@ -175,7 +178,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # 4. compress with the stdlib (no dependency on an `xz` binary on Windows).
     print(f"compressing -> {packed} ...")
-    with open(plain, "rb") as fin, lzma.open(packed, "wb", preset=9) as fout:
+    # Preset 1: on slices of Toronto's 2.2 GB tool.db it ran ~12x faster than
+    # preset 9 (35 vs 3 MB/s) for output ~15% larger.
+    with open(plain, "rb") as fin, lzma.open(packed, "wb", preset=1) as fout:
         shutil.copyfileobj(fin, fout, length=8 * 1024 * 1024)
     plain.unlink()  # keep only the compressed asset
 
